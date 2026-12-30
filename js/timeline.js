@@ -1,4 +1,3 @@
-const audio = new Audio();
 let audioCtx, audioOut;
 const round = v => Math.round(v * 1000) / 1000;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -28,15 +27,19 @@ function renderTimeline() {
     ruler.onpointerup = ruler.onpointercancel = () => ruler.onpointermove = null;
   };
   const clips = new Map();
-  const place = l => { const c = clips.get(l.id); c.style.left = l.delay / doc.length * 100 + '%'; c.style.width = l.length / doc.length * 100 + '%'; };
-  const tracks = [...new Set([...doc.layers].reverse().map(l => l.track))];
+  const place = l => { const c = clips.get(l.id); c.style.left = l.delay / doc.length * 100 + '%'; c.style.width = l.length / doc.length * 100 + '%'; const wave = c.querySelector('canvas'); if (wave) drawWave(wave); };
+  const isAudio = id => doc.layers.some(l => l.track === id && l.type === 'audio');
+  // Audio tracks sit at the bottom.
+  const tracks = [...new Set([...doc.layers].reverse().map(l => l.track))].sort((a, b) => isAudio(a) - isAudio(b));
   const rows = tracks.map(id => {
-    const track = document.createElement('div'); track.className = 'track'; track.dataset.track = id;
+    const track = document.createElement('div'); track.className = isAudio(id) ? 'track audio' : 'track'; track.dataset.track = id;
     for (const l of doc.layers.filter(m => m.track === id)) {
       const clip = document.createElement('div'), left = document.createElement('i'), right = document.createElement('i');
       const on = chosen().includes(l);
       clip.className = 'clip' + (on ? ' on' : '') + (l.id === selected ? ' editing' : '');
-      clip.append(left, label(l), right);
+      const name = document.createElement('span'); name.textContent = label(l);
+      clip.append(left, name, right);
+      if (l.type === 'audio') { const wave = document.createElement('canvas'); wave.layer = l; clip.append(wave); }
       if (l.group) clip.style.boxShadow = `inset 0 -5px 0 ${groupInfo(l.group).color}`;
       if (on) clip.append(statusIcons([l]));
       clips.set(l.id, clip); place(l); track.append(clip);
@@ -59,7 +62,8 @@ function renderTimeline() {
           else if (e.target === right) { l.length = round(clamp(len + d, .01, ceil - start)); place(l); }
           else {
             set.forEach((m, i) => { m.delay = round(from[i] + clamp(d, min, max)); place(m); });
-            unmark(); over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.track, #newtrack'); over?.classList.add('drop');
+            unmark(); over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.track, #newtrack'); if (over?.classList.contains('track') && over.classList.contains('audio') !== (l.type === 'audio')) over = null;
+            over?.classList.add('drop');
           }
         };
         clip.onpointerup = () => {
@@ -78,6 +82,7 @@ function renderTimeline() {
   const extra = document.createElement('div'); extra.id = 'newtrack'; extra.hidden = true; extra.textContent = 'Drop here for a new track';
   $('tracks').replaceChildren(ruler, ...rows, extra);
   placeBars();
+  drawWaves();
   $('delete').hidden = !chosen().length;
   $('delete').disabled = !movable().length;
   moveHead();
@@ -137,19 +142,17 @@ function statusIcons(set) {
   bar.append(trashButton(set));
   return bar;
 }
-function moveHead() { $('head').style.left = now / doc.length * 100 + '%'; }
+let waveState = '';
+function moveHead() {
+  $('head').style.left = now / doc.length * 100 + '%';
+  if (waveState !== (waveState = `${now} ${playing}`)) drawWaves();
+}
 $('scrub').addEventListener('input', moveHead);
 function syncAudio() {
   moveHead();
   if (!exporting) syncVideos(now, playing);
-  if (!audio.src || exporting) return;
-  if (playing && now < audio.duration) {
-    if (Math.abs(audio.currentTime - now) > .3) audio.currentTime = now;
-    if (audio.paused) audio.play().catch(() => {});
-  } else audio.pause();
 }
-$('music').onchange = e => { const f = e.target.files[0]; if (f) { audio.src = URL.createObjectURL(f); now = 0; toast('Music added'); } };
-$('length').onchange = e => { snapshot(); const full = doc.layers.filter(l => l.delay + l.length >= doc.length - .05); doc.length = Math.max(1, +e.target.value || 10); full.forEach(l => l.length = doc.length); now = Math.min(now, doc.length); update(); };
+$('length').onchange = e => { snapshot(); const full = doc.layers.filter(l => l.type !== 'audio' && l.delay + l.length >= doc.length - .05); doc.length = Math.max(1, +e.target.value || 10); full.forEach(l => l.length = doc.length); now = Math.min(now, doc.length); update(); };
 $('split').onclick = () => {
   const l = current();
   if (!l || now <= l.delay + .01 || now >= l.delay + l.length - .01) return toast('Select a clip and put the playhead inside it');
@@ -186,7 +189,7 @@ async function frame(base, t, ctx) {
 $('video').onclick = async () => {
   if (exporting) return;
   if (!window.MediaRecorder) return toast('This browser cannot record video');
-  exporting = true; setPlaying(false); audio.pause();
+  exporting = true; setPlaying(false);
   const button = $('video');
   try {
     button.textContent = 'Preparing…';
@@ -203,13 +206,11 @@ $('video').onclick = async () => {
     syncVideos(0, false);
     await new Promise(done => setTimeout(done, 300));
     await mixAudio(stream);
-    audio.currentTime = 0;
     const type = ['video/mp4', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
     const rec = new MediaRecorder(stream, {mimeType:type, videoBitsPerSecond:8e6}), parts = [];
     rec.ondataavailable = e => parts.push(e.data);
     const stopped = new Promise(done => rec.onstop = done);
     rec.start();
-    if (audio.src) await audio.play();
     const began = performance.now();
     for (let t = 0; t < doc.length; t = (performance.now() - began) / 1000) {
       button.textContent = `Recording ${Math.floor(t / doc.length * 100)}%`;
@@ -222,7 +223,7 @@ $('video').onclick = async () => {
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     stream.getTracks().forEach(t => t.stop()); toast('Video downloaded');
   } catch (err) { console.error(err); toast('Export failed. Check your connection and try again.'); }
-  audio.pause(); exporting = false; button.textContent = 'Export video';
+  syncVideos(now, false); exporting = false; button.textContent = 'Export video';
 };
 
 open(doc).then(() => requestAnimationFrame(tick));

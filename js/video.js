@@ -1,5 +1,5 @@
 // Video files live in IndexedDB, since they are too big for localStorage.
-const mediaURLs = new Map(), players = new Map(), wired = new WeakSet();
+const mediaURLs = new Map(), players = new Map();
 const db = new Promise((ok, fail) => { const r = indexedDB.open('svg-motion-editor', 1); r.onupgradeneeded = () => r.result.createObjectStore('media'); r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error); });
 const store = async (mode, run) => { const base = await db; return new Promise((ok, fail) => { const r = run(base.transaction('media', mode).objectStore('media')); r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error); }); };
 async function loadMedia(l) {
@@ -9,19 +9,19 @@ async function loadMedia(l) {
 function player(l) {
   let v = players.get(l.id);
   if (!v) {
-    v = document.createElement('video'); v.src = mediaURLs.get(l.media) || ''; v.playsInline = true; v.preload = 'auto';
+    v = document.createElement(l.type === 'audio' ? 'audio' : 'video'); v.src = mediaURLs.get(l.media) || ''; v.playsInline = true; v.preload = 'auto';
     v.style.cssText = 'width:100%;height:100%;display:block;pointer-events:none';
     players.set(l.id, v);
   }
   return v;
 }
 function syncVideos(t, run) {
-  const layers = doc.layers.filter(l => l.type === 'video');
+  const layers = doc.layers.filter(l => l.type === 'video' || l.type === 'audio');
   for (const [id, v] of players) if (!layers.some(l => l.id === id)) v.pause();
   for (const l of layers) {
     const v = player(l), on = !l.hidden && t >= l.delay && t < l.delay + l.length;
     const at = l.offset + Math.min(Math.max(t - l.delay, 0), l.length);
-    v.muted = Boolean(l.muted);
+    v.muted = Boolean(l.muted); setGain(v, gainOf(l));
     if (Math.abs(v.currentTime - at) > (on && run ? .25 : .001) && !v.seeking) v.currentTime = at;
     if (on && run) { if (v.paused) v.play().catch(() => { v.muted = true; v.play().catch(() => {}); }); }
     else v.pause();
@@ -41,15 +41,11 @@ function stillVideos(svg) {
   });
 }
 async function mixAudio(stream) {
-  const videos = doc.layers.filter(l => l.type === 'video' && !l.muted && !l.hidden).map(player);
-  const sources = audio.src ? [audio, ...videos] : videos;
+  const sources = doc.layers.filter(l => (l.type === 'video' || l.type === 'audio') && !l.muted && !l.hidden);
   if (!sources.length) return;
-  audioCtx ??= new AudioContext(); audioOut ??= audioCtx.createMediaStreamDestination();
-  for (const element of sources) if (!wired.has(element)) {
-    const node = audioCtx.createMediaElementSource(element);
-    node.connect(audioOut); node.connect(audioCtx.destination); wired.add(element);
-  }
-  await audioCtx.resume();
+  wakeAudio(); await audioCtx.resume();
+  audioOut ??= audioCtx.createMediaStreamDestination();
+  for (const l of sources) { const node = route(player(l)); node.gain.value = gainOf(l); node.connect(audioOut); }
   stream.addTrack(audioOut.stream.getAudioTracks()[0].clone());
 }
 $('clip').onchange = async e => {

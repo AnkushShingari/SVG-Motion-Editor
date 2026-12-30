@@ -41,7 +41,7 @@ function bounds(set) {
   return [0, 1, 2, 3].map(i => Math[i < 2 ? 'min' : 'max'](...edges.map(e => e[i])));
 }
 function drawHandles() {
-  const set = movable(); if (!set.length) return;
+  const set = movable().filter(l => l.type !== 'audio'); if (!set.length) return;
   const [x1, y1, x2, y2] = bounds(set), g = el('g', {id:'handles'}, art);
   [[x1, y1, 'nwse'], [x2, y1, 'nesw'], [x2, y2, 'nwse'], [x1, y2, 'nesw']].forEach(([x, y, cursor]) => {
     const h = el('rect', {x:x - 8, y:y - 8, width:16, height:16, rx:4, fill:'#ffffff', stroke:'#4f46e5', 'stroke-width':3, 'data-handle':1}, g);
@@ -50,7 +50,7 @@ function drawHandles() {
 }
 // Scales the selection around its center, keeping proportions.
 function resize(e) {
-  const set = movable(), [x1, y1, x2, y2] = bounds(set), cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+  const set = movable().filter(l => l.type !== 'audio'), [x1, y1, x2, y2] = bounds(set), cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
   const distance = ev => { const p = point(ev); return Math.hypot(p.x - cx, p.y - cy); };
   const start = distance(e) || 1, from = set.map(l => ({size:+l.size, x:l.x, y:l.y}));
   let moved = false;
@@ -86,7 +86,7 @@ function snapMove(set, from, dx, dy, free) {
     stroke:strong ? '#ff2d96' : '#ffffff', 'stroke-width':strong ? 1.5 : 1, opacity:strong ? 1 : .25, 'vector-effect':'non-scaling-stroke'
   }, g);
   for (const i of [1, 2]) { line(0, W * i / 3); line(1, H * i / 3); }
-  const others = doc.layers.filter(l => !set.includes(l) && !l.hidden && now >= l.delay && now <= l.delay + l.length);
+  const others = doc.layers.filter(l => !set.includes(l) && !l.hidden && l.type !== 'audio' && now >= l.delay && now <= l.delay + l.length);
   const moving = bounds(set.map((l, i) => ({...l, x:from[i][0] + dx, y:from[i][1] + dy})));
   const shift = [0, 1].map(axis => {
     const size = axis ? H : W;

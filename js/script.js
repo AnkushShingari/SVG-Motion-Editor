@@ -96,7 +96,7 @@ function render() {
   const defs = el('defs', {}, art);
   el('rect', {width:W, height:H, fill:doc.bg}, art);
   for (const l of doc.layers) {
-    if (l.hidden) continue;
+    if (l.hidden || l.type === 'audio') continue;
     const g = el('g', {'data-id':l.id, transform:`translate(${l.x} ${l.y})`}, art);
     if (chosen().includes(l)) g.classList.add('selected');
     if (l.id === selected) g.classList.add('editing');
@@ -176,6 +176,7 @@ function panels() {
   info.textContent = `Editing ${label(l)}` + (l.group ? ` in ${groupInfo(l.group).name}` : '');
   box.append(info);
   for (const [key, title, kind] of FIELDS) {
+    if (l.type === 'audio' && !['name','delay','length'].includes(key)) continue;
     if (['image','video'].includes(l.type) && ['fill','gradient','fill2','stroke','strokeWidth'].includes(key)) continue;
     if (l.type !== 'text' && ['text','font','weight','spacing'].includes(key)) continue;
     const label = document.createElement('label'); label.textContent = title;
@@ -196,21 +197,33 @@ function panels() {
     input.onchange = () => { if (key === 'delay' || key === 'length') { normalize(doc); fit(l); } update(); };
     label.append(input); box.append(label);
   }
+  if (l.type === 'audio' || l.type === 'video') box.append(volumeControl(l));
   const row = document.createElement('div'); row.className = 'flex flex-wrap gap-2';
   [['Duplicate', duplicate], ['Delete', remove]].forEach(([t, fn]) => {
     const b = document.createElement('button'); b.className = 'btn'; b.textContent = t; b.onclick = fn; row.append(b);
   });
   box.append(row);
-  if (l.type === 'video') {
-    const b = document.createElement('button'); b.className = 'btn mt-2'; b.textContent = l.muted ? 'Unmute video' : 'Mute video';
+  if (l.type === 'video' || l.type === 'audio') {
+    const b = document.createElement('button'); b.className = 'btn mt-2'; b.textContent = l.muted ? 'Unmute' : 'Mute';
     b.onclick = () => change(() => l.muted = !l.muted); box.append(b);
   }
+}
+function volumeControl(l) {
+  const label = document.createElement('label'), value = document.createElement('output'), input = document.createElement('input');
+  const show = () => { const v = l.volume || 0; value.textContent = `${v > 0 ? '+' : ''}${v}%${v === -100 ? ' (mute)' : ''}`; };
+  Object.assign(input, {type:'range', min:-100, max:100, step:1, value:l.volume || 0, className:'w-full', title:'Double-click to reset to 0'});
+  input.onpointerdown = input.onfocus = snapshot;
+  const set = v => { l.volume = v; show(); save(); renderTimeline(); };
+  input.oninput = () => set(+input.value);
+  input.ondblclick = () => { snapshot(); input.value = 0; set(0); };
+  show(); label.append('Volume ', value, input);
+  return label;
 }
 const update = () => { normalize(doc); save(); render(); panels(); };
 const select = (id, e) => { pick(id, e); render(); panels(); };
 function change(fn) { snapshot(); fn(); update(); }
 async function loadFont(l) {
-  if (l.type === 'video') return loadMedia(l);
+  if (l.type === 'video' || l.type === 'audio') return loadMedia(l);
   if (l.type !== 'text') return;
   let link = document.querySelector(`link[data-font="${l.font}"]`);
   if (!link) {
