@@ -1,456 +1,270 @@
-/**
- * Utility function to display a custom modal message.
- */
-const showModal = (id) => {
-    const modal = document.getElementById(id);
-    modal.classList.remove('hidden');
-    modal.classList.add('flex');
+const NS = 'http://www.w3.org/2000/svg';
+const $ = id => document.getElementById(id);
+const art = $('art');
+const FONTS = ['Inter','Roboto','Montserrat','Playfair Display','Oswald','Merriweather','Bebas Neue','Pacifico','Space Mono'];
+const WEIGHTS = {'Bebas Neue':'', 'Pacifico':'', 'Space Mono':':wght@400;700', 'Oswald':':wght@400;700'};
+const fontURL = f => `https://fonts.googleapis.com/css2?family=${f.replace(/ /g,'+')}${WEIGHTS[f] ?? ':wght@400;700;900'}&display=swap`;
+const ANIMS = {none:'None', draw:'Stroke draw', fade:'Fill fade', letters:'Letters fade in', rise:'Letters rise', type:'Typewriter', wave:'Wave', pop:'Pop in', spin:'Spin', pulse:'Pulse', flicker:'Neon flicker'};
+const PER_LETTER = ['draw','letters','rise','type','wave'];
+const KEYFRAMES = `
+@keyframes draw{0%{stroke-dashoffset:var(--len);fill-opacity:0}70%{fill-opacity:0}100%{stroke-dashoffset:0;fill-opacity:1}}
+@keyframes fade{from{opacity:0}}
+@keyframes rise{from{opacity:0;transform:translateY(40px)}}
+@keyframes wave{50%{transform:translateY(-18px)}}
+@keyframes pop{0%{opacity:0;transform:scale(0)}70%{transform:scale(1.15)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{50%{transform:scale(1.12)}}
+@keyframes flicker{0%,18%,22%,60%{opacity:.15}20%,24%,55%,64%,100%{opacity:1}}
+@keyframes show{from,to{visibility:visible}}
+@keyframes outFade{to{opacity:0}}
+@keyframes outDrop{to{opacity:0;transform:translateY(80px)}}
+@keyframes outShrink{to{opacity:0;transform:scale(0)}}
+.fx{transform-box:fill-box;transform-origin:center}`;
+
+const layer = (type, extra = {}) => ({
+  id: Math.random().toString(36).slice(2,8), type, x:400, y:225,
+  text:'Make it move', font:'Montserrat', weight:'900', size: type === 'text' ? 72 : 120, spacing:0,
+  fill:'#ffd23f', fill2:'#ff5c8a', gradient:false, stroke:'#ffffff', strokeWidth: type === 'text' ? 2 : 0,
+  anim: type === 'text' ? 'draw' : 'pop', duration:2, delay:0, ...extra
+});
+const PRESETS = {
+  neon: () => ({bg:'#0d0b1f', layers:[
+    layer('rect',{size:300, fill:'none', stroke:'#27e0ff', strokeWidth:5, anim:'draw'}),
+    layer('text',{text:'Open late', font:'Pacifico', weight:'400', size:96, fill:'#ff4fd8', stroke:'#ff4fd8', anim:'flicker', delay:1})]}),
+  launch: () => ({bg:'#2334d0', layers:[
+    layer('star',{x:660, y:110, size:90, anim:'spin', duration:8}),
+    layer('text',{text:'We are live', size:96, y:200, gradient:true, strokeWidth:0, anim:'rise'}),
+    layer('text',{text:'Come take a look', font:'Inter', weight:'400', size:32, y:300, fill:'#ffffff', strokeWidth:0, anim:'type', delay:1.5})]})
 };
 
-/**
- * List of available Google Fonts for the selector.
- */
-const GOOGLE_FONTS = [
-    { name: "Inter", value: "Inter, sans-serif" },
-    { name: "Roboto", value: "Roboto, sans-serif" },
-    { name: "Montserrat", value: "Montserrat, sans-serif" },
-    { name: "Playfair Display", value: "'Playfair Display', serif" },
-    { name: "Oswald", value: "Oswald, sans-serif" },
-    { name: "Merriweather", value: "Merriweather, serif" },
-    { name: "Bebas Neue", value: "'Bebas Neue', sans-serif" },
-    { name: "Pacifico", value: "Pacifico, cursive" },
-    { name: "Space Mono", value: "'Space Mono', monospace" },
-    { name: "--- System Fonts ---", value: "", disabled: true },
-    { name: "Times New Roman", value: "'Times New Roman', serif" },
-    { name: "Courier New", value: "'Courier New', monospace" },
-];
+let doc = PRESETS.launch(), selected = null, history = [], now = 0, playing = true, last = 0, total = 10, anims = [], exporting = false;
+try { doc = JSON.parse(localStorage.getItem('svg-motion-editor') || localStorage.getItem('kinetic')) || doc; } catch {}
+const current = () => doc.layers.find(l => l.id === selected);
+let future = [], lastSaved = '';
+const save = () => {
+  const state = JSON.stringify(doc);
+  if (state !== lastSaved) { future = []; $('redo').disabled = true; lastSaved = state; }
+  try { localStorage.setItem('svg-motion-editor', JSON.stringify(doc)); } catch {} };
+const snapshot = () => { history.push(JSON.stringify(doc)); if (history.length > 50) history.shift(); };
 
-/**
- * Populates the font family dropdown selector.
- */
-function loadGoogleFonts() {
-    const selectEl = document.getElementById('fontFamily');
-    selectEl.innerHTML = '';
-    
-    GOOGLE_FONTS.forEach(font => {
-        const option = document.createElement('option');
-        option.value = font.value;
-        option.textContent = font.name;
-        if (font.disabled) {
-            option.disabled = true;
-        }
-        selectEl.appendChild(option);
-    });
+function el(name, attrs = {}, parent) {
+  const node = document.createElementNS(NS, name);
+  for (const k in attrs) node.setAttribute(k, attrs[k]);
+  parent?.appendChild(node);
+  return node;
 }
-
-/**
- * Main function to read user inputs, measure text, generate the SVG,
- * and apply the chosen CSS animation.
- */
-function generateSVG() {
-    // 1. Read input values
-    const text = document.getElementById('inputText').value || 'SVG Text';
-    const fontFamily = document.getElementById('fontFamily').value;
-    const duration = parseFloat(document.getElementById('duration').value) || 3;
-    const fontSize = parseInt(document.getElementById('fontSize').value) || 60; 
-    const letterSpacing = parseFloat(document.getElementById('letterSpacing').value) || 0;
-    const fontWeight = document.getElementById('fontWeight').value || '700';
-    const strokeWidth = document.getElementById('strokeWidth').value || '2';
-    const strokeColor = document.getElementById('strokeColor').value;
-    const fillColor = document.getElementById('fillColor').value;
-    const animationStyle = document.getElementById('animationStyle').value;
-    const svgContainer = document.getElementById('svgContainer');
-    const copyBtn = document.getElementById('copyBtn');
-    const placeholderText = document.getElementById('placeholderText');
-
-    // 2. Prepare container and validate input
-    if (placeholderText) placeholderText.remove();
-    svgContainer.innerHTML = '';
-    copyBtn.disabled = true;
-
-    if (!text.trim()) {
-        svgContainer.innerHTML = '<p class="text-red-500 italic">Please enter some text.</p>';
-        return;
+function animate(node, l, i = 0, n = 1) {
+  if (l.anim === 'none') return;
+  const d = l.duration, step = d * .5 / n;
+  let name = l.anim, time = d, delay = l.delay, rest = 'ease-out 1 both';
+  if (['letters','rise','type'].includes(name)) { time = name === 'type' ? .01 : d * .5; delay += i * step * (name === 'type' ? 2 : 1); name = name === 'rise' ? 'rise' : 'fade'; }
+  if (name === 'draw') { delay += i * step; time = d * .5; const len = l.size * 8; node.style.setProperty('--len', len); node.style.strokeDasharray = len; rest = 'ease-in-out 1 both'; }
+  if (name === 'wave') { delay += i * .08; rest = 'ease-in-out infinite both'; }
+  if (name === 'spin') rest = 'linear infinite both';
+  if (name === 'pulse' || name === 'flicker') rest = 'ease-in-out infinite both';
+  node.classList.add('fx');
+  node.dataset.d = delay;
+  node.style.animation = `${name} ${time}s ${delay.toFixed(3)}s ${rest}`;
+}
+function paint(node, l, defs) {
+  let fill = l.fill;
+  if (l.gradient) {
+    const g = el('linearGradient', {id:'g'+l.id, gradientUnits:'userSpaceOnUse', x1:0, x2:400, spreadMethod:'reflect'}, defs);
+    el('stop', {offset:0, 'stop-color':l.fill}, g);
+    el('stop', {offset:1, 'stop-color':l.fill2}, g);
+    el('animateTransform', {attributeName:'gradientTransform', type:'translate', from:'0 0', to:'800 0', dur:'4s', repeatCount:'indefinite'}, g);
+    fill = `url(#g${l.id})`;
+  }
+  const drawing = l.anim === 'draw';
+  node.setAttribute('fill', fill);
+  node.setAttribute('stroke', drawing && !+l.strokeWidth ? l.fill : l.stroke);
+  node.setAttribute('stroke-width', drawing ? Math.max(l.strokeWidth, 2) : l.strokeWidth);
+  node.setAttribute('stroke-linecap', 'round');
+}
+function render() {
+  art.replaceChildren();
+  el('style', {}, art).textContent = [...new Set(doc.layers.filter(l => l.type === 'text').map(l => `@import url('${fontURL(l.font)}');`))].join('') + KEYFRAMES;
+  const defs = el('defs', {}, art);
+  el('rect', {width:800, height:450, fill:doc.bg}, art);
+  for (const l of doc.layers) {
+    if (l.hidden) continue;
+    const g = el('g', {'data-id':l.id, transform:`translate(${l.x} ${l.y})`}, art);
+    if (chosen().includes(l)) g.classList.add('selected');
+    if (l.id === selected) g.classList.add('editing');
+    if (l.locked) g.style.pointerEvents = 'none';
+    g.style.visibility = 'hidden'; g.dataset.d = l.delay;
+    g.style.animation = `show ${l.length}s ${l.delay}s linear`;
+    const out = el('g', {}, g);
+    if (l.exit !== 'none') {
+      const d = Math.min(.6, l.length / 2), at = l.delay + l.length - d;
+      out.classList.add('fx'); out.dataset.d = at;
+      out.style.animation = `${l.exit} ${d}s ${at}s ease-in forwards`;
     }
-    
-    const characters = text.split('');
-    const textContentWithoutSpaces = text.replace(/\s/g, '');
-    const totalChars = textContentWithoutSpaces.length;
-
-    // 3. Measure Text Metrics (required for stroke-draw path length and letter positioning)
-    let textPathLength = 0;
-    let textMetrics = { width: 0, height: 0, charWidths: [] };
-    
-    const tempSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    tempSvg.style.fontSize = `${fontSize}px`; 
-    tempSvg.style.fontWeight = fontWeight;
-    tempSvg.style.fontFamily = fontFamily;
-    tempSvg.style.letterSpacing = `${letterSpacing}px`; 
-    tempSvg.style.visibility = 'hidden';
-    tempSvg.style.position = 'absolute';
-    tempSvg.style.left = '-9999px';
-    document.body.appendChild(tempSvg);
-    
-    const tempFullText = document.createElementNS("http://www.w3.org/2000/svg", "text");
-    tempFullText.textContent = text;
-    tempSvg.appendChild(tempFullText);
-
-    try {
-        // Get path length for stroke animation
-        textPathLength = tempFullText.getTotalLength();
-    } catch (e) {
-        // Fallback if getTotalLength fails
-        const BASE_FONT_SIZE = 60;
-        const fallbackPathLength = text.length * 150 + (letterSpacing * text.length * 2); 
-        textPathLength = Math.ceil((fontSize / BASE_FONT_SIZE) * fallbackPathLength);
-        console.warn("Could not calculate accurate text metrics. Using scaled fallback.");
-    }
-    
-    // Calculate individual character widths for 'letters-fade-in' alignment
-    let currentX = 0;
-    const tempChar = document.createElementNS("http://www.w3.org/2000/svg", "text");
-    tempChar.style.letterSpacing = '0px'; 
-    tempSvg.appendChild(tempChar);
-
-    for (let i = 0; i < characters.length; i++) {
-        const char = characters[i];
-        
-        if (char.trim() === '') {
-            // Estimate space width + spacing
-            const spaceWidth = fontSize * 0.4 + letterSpacing;
-            textMetrics.charWidths.push(spaceWidth);
-            currentX += spaceWidth;
-            continue;
-        }
-        
-        tempChar.textContent = char; 
-        try {
-            // Character width + applied letter spacing
-            const charWidth = tempChar.getBBox().width + letterSpacing; 
-            textMetrics.charWidths.push(charWidth);
-            currentX += charWidth;
-        } catch (e) {
-            // Fallback for single character measurement
-            const charWidthFallback = fontSize * 0.6 + letterSpacing;
-            textMetrics.charWidths.push(charWidthFallback);
-            currentX += charWidthFallback;
-        }
-    }
-    
-    tempSvg.remove();
-
-    // 4. Create final animated SVG element
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute('width', '100%');
-    
-    const FIXED_VIEWBOX_WIDTH = 600;
-    const FIXED_VIEWBOX_HEIGHT = 150;
-    const textXPosition = 10; 
-    const textYPosition = FIXED_VIEWBOX_HEIGHT / 2; 
-
-    svg.setAttribute('viewBox', `0 0 ${FIXED_VIEWBOX_WIDTH} ${FIXED_VIEWBOX_HEIGHT}`); 
-    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet'); 
-
-    // 5. Generate Dynamic CSS Styles based on the chosen animation
-    let animationStyles = '';
-
-    if (animationStyle === 'stroke-draw') {
-        const fillDelay = duration * 0.7;
-        const fillDuration = duration - fillDelay;
-
-        animationStyles = `
-            #animatedText {
-                stroke-dasharray: ${textPathLength};
-                stroke-dashoffset: ${textPathLength};
-                stroke: ${strokeColor};
-                fill: transparent;
-                opacity: 1;
-
-                animation:
-                    stroke-draw-path ${duration}s ease-in-out forwards,
-                    fill-fade-color ${fillDuration.toFixed(2)}s forwards;
-
-                animation-delay: 0s, ${fillDelay.toFixed(2)}s;
-            }
-
-            @keyframes stroke-draw-path {
-                to {
-                    stroke-dashoffset: 0;
-                }
-            }
-
-            @keyframes fill-fade-color {
-                from {
-                    fill: transparent;
-                }
-                to {
-                    fill: ${fillColor};
-                }
-            }
-        `;
-    } else if (animationStyle === 'fill-fade') {
-        animationStyles = `
-            #animatedText {
-                stroke: transparent;
-                fill: ${fillColor};
-                opacity: 0;
-
-                animation: fill-fade-opacity ${duration}s ease-out forwards;
-            }
-
-            @keyframes fill-fade-opacity {
-                to {
-                    opacity: 1;
-                }
-            }
-        `;
-    } else if (animationStyle === 'letters-fade-in') {
-        const charDuration = Math.max(0.2, duration / totalChars * 0.75); 
-        const staggerDelay = (duration - charDuration) / totalChars; 
-
-        animationStyles = `
-            .fade-char {
-                stroke: transparent;
-                fill: ${fillColor};
-                opacity: 0;
-                animation: letter-fade ${charDuration.toFixed(2)}s ease-out forwards;
-            }
-
-            @keyframes letter-fade {
-                0% { opacity: 0; }
-                100% { opacity: 1; }
-            }
-        `;
-    }
-    
-    // Embed custom styles inside the SVG for portability
-    const style = document.createElementNS("http://www.w3.org/2000/svg", "style");
-    style.setAttribute('type', 'text/css');
-    style.textContent = animationStyles;
-    svg.appendChild(style);
-
-    // Base styles applied to all text elements
-    const baseTextStyle = `
-        font-size: ${fontSize}px;
-        font-weight: ${fontWeight};
-        font-family: ${fontFamily};
-        dominant-baseline: central;
-        stroke-width: ${strokeWidth};
-    `;
-
-    // 6. Create the text elements
-    if (animationStyle === 'letters-fade-in') {
-        let currentXPosition = textXPosition; 
-        let charIndex = 0;
-        const staggerDelay = (duration / characters.length) * 0.5; 
-
-        // Create a separate <text> element for each character to enable staggering
-        characters.forEach((char, i) => {
-            const charWidth = textMetrics.charWidths[i];
-            
-            const textEl = document.createElementNS("http://www.w3.org/2000/svg", "text");
-            textEl.textContent = char;
-            textEl.setAttribute('x', currentXPosition);
-            textEl.setAttribute('y', textYPosition); 
-            
-            let charStyle = baseTextStyle;
-            
-            if (char.trim() !== '') {
-                // Apply individual animation delay for stagger effect
-                const delay = staggerDelay * charIndex;
-                charStyle += `animation-delay: ${delay.toFixed(3)}s;`;
-                textEl.classList.add('fade-char');
-                charIndex++; 
-            } else {
-                // Spaces should be visible immediately
-                charStyle += `fill: ${fillColor}; opacity: 1;`;
-            }
-
-            textEl.setAttribute('style', charStyle);
-            svg.appendChild(textEl);
-            
-            currentXPosition += charWidth;
+    const box = el('g', {}, out);
+    if (l.type === 'text') {
+      const style = {'font-family':l.font, 'font-size':l.size, 'font-weight':l.weight, 'dominant-baseline':'central'};
+      const whole = el('text', {...style, 'text-anchor':'middle', 'letter-spacing':l.spacing}, box);
+      whole.textContent = l.text; whole.style.whiteSpace = 'pre';
+      paint(whole, l, defs);
+      const bounds = whole.getBBox(); halves.set(l.id, [bounds.width / 2, bounds.height / 2]);
+      if (PER_LETTER.includes(l.anim) && l.text.trim()) {
+        const chars = [...l.text]; let at = 0;
+        const xs = chars.map(c => { const x = whole.getStartPositionOfChar(at).x; at += c.length; return x; });
+        whole.remove();
+        chars.forEach((c, i) => {
+          if (!c.trim()) return;
+          const t = el('text', {...style, x:xs[i]}, box);
+          t.textContent = c; paint(t, l, defs); animate(t, l, i, chars.length);
         });
+      } else animate(box, l);
+    } else if (l.type === 'image') {
+      const w = +l.size, h = w * l.ratio;
+      animate(el('image', {href:l.src, x:-w/2, y:-h/2, width:w, height:h}, box), {...l, anim:l.anim === 'draw' || PER_LETTER.includes(l.anim) && l.anim !== 'wave' ? 'fade' : l.anim});
     } else {
-        // Use a single text element for stroke-draw and fill-fade animations
-        const textEl = document.createElementNS("http://www.w3.org/2000/svg", "text");
-        textEl.textContent = text;
-        textEl.setAttribute('x', textXPosition); 
-        textEl.setAttribute('y', textYPosition); 
-        textEl.setAttribute('text-anchor', 'start');
-        
-        // Apply letter-spacing for the combined text
-        textEl.setAttribute('style', baseTextStyle + `letter-spacing: ${letterSpacing}px;`);
-        textEl.id = 'animatedText';
-
-        svg.appendChild(textEl);
+      const s = +l.size, r = s / 2;
+      const shape = drawShape(l, box);
+      paint(shape, l, defs);
+      animate(shape, {...l, anim: l.anim === 'wave' || !PER_LETTER.includes(l.anim) || l.anim === 'draw' ? l.anim : 'fade'});
     }
+  }
+  drawHandles();
+  total = doc.length;
+  $('scrub').max = total;
+  anims = art.getAnimations({subtree:true});
+  seek();
+}
+function seek() {
+  anims.forEach(a => { a.pause(); a.currentTime = now * 1000; });
+  art.pauseAnimations(); art.setCurrentTime(now);
+  $('scrub').value = now;
+  $('time').textContent = `${now.toFixed(1)} / ${total.toFixed(1)}s`;
+}
+function tick(ts) {
+  syncAudio();
+  if (playing && !exporting) {
+    now += Math.min((ts - last) / 1000, .1);
+    if (now >= total) { if ($('loop').checked) now = 0; else { now = total; setPlaying(false); } }
+    seek();
+  }
+  last = ts; requestAnimationFrame(tick);
+}
+function setPlaying(v) { playing = v; $('play').textContent = v ? 'Pause' : 'Play'; }
 
-    // 7. Render and enable copy button
-    svgContainer.appendChild(svg);
-    copyBtn.disabled = false;
+const FIELDS = [['name','Layer name','text'],['text','Text','text'],['font','Font',FONTS],['weight','Weight',['400','700','900']],['size','Size','number'],['spacing','Letter spacing','number'],['anim','Animation',ANIMS],['delay','Start (s)','number'],['length','On screen (s)','number'],['duration','Intro speed (s)','number'],['exit','Exit',{none:'None', outFade:'Fade out', outDrop:'Drop away', outShrink:'Shrink'}],['fill','Fill','color'],['gradient','Moving gradient','checkbox'],['fill2','Gradient end','color'],['stroke','Stroke','color'],['strokeWidth','Stroke width','number']];
+function panels() {
+  $('bg').value = doc.bg;
+  renderLayers();
+  const box = $('inspector'), l = current();
+  box.replaceChildren();
+  renderTimeline();
+  if (!l) { box.textContent = 'Select a layer to edit it.'; return; }
+  const info = document.createElement('p'); info.className = 'editing-title';
+  info.textContent = `Editing ${label(l)}` + (l.group ? ` in ${groupInfo(l.group).name}` : '');
+  box.append(info);
+  for (const [key, title, kind] of FIELDS) {
+    if (l.type === 'image' && ['fill','gradient','fill2','stroke','strokeWidth'].includes(key)) continue;
+    if (l.type !== 'text' && ['text','font','weight','spacing'].includes(key)) continue;
+    const label = document.createElement('label'); label.textContent = title;
+    const choice = typeof kind === 'object';
+    const input = document.createElement(choice ? 'select' : 'input');
+    if (choice) (Array.isArray(kind) ? kind.map(v => [v,v]) : Object.entries(kind)).forEach(([v,t]) => input.add(new Option(t, v)));
+    else input.type = kind;
+    if (kind === 'checkbox') input.checked = l[key];
+    else input.value = l[key] === undefined ? '' : l[key] === 'none' && kind === 'color' ? '#000000' : l[key];
+    if (kind === 'number') input.step = ['duration','delay','length'].includes(key) ? .1 : 1;
+    input.onfocus = snapshot;
+    input.oninput = async () => {
+      l[key] = kind === 'checkbox' ? input.checked : kind === 'number' ? Math.max(key === 'spacing' ? -20 : ['duration','length'].includes(key) ? .1 : 0, +input.value || 0) : input.value;
+      if (key === 'anim' || key === 'delay') now = 0;
+      if (key === 'font' || key === 'weight') await loadFont(l);
+      save(); render();
+    };
+    input.onchange = update;
+    label.append(input); box.append(label);
+  }
+  const row = document.createElement('div'); row.className = 'flex flex-wrap gap-2';
+  [['Duplicate', duplicate], ['Delete', remove]].forEach(([t, fn]) => {
+    const b = document.createElement('button'); b.className = 'btn'; b.textContent = t; b.onclick = fn; row.append(b);
+  });
+  box.append(row);
+}
+const update = () => { normalize(doc); save(); render(); panels(); };
+const select = (id, e) => { pick(id, e); render(); panels(); };
+function change(fn) { snapshot(); fn(); update(); }
+async function loadFont(l) {
+  if (l.type !== 'text') return;
+  let link = document.querySelector(`link[data-font="${l.font}"]`);
+  if (!link) {
+    link = Object.assign(document.createElement('link'), {rel:'stylesheet', href:fontURL(l.font)});
+    link.dataset.font = l.font;
+    await new Promise(done => { link.onload = link.onerror = done; document.head.append(link); });
+  }
+  try { await document.fonts.load(`${l.weight} 40px "${l.font}"`, l.text); } catch {}
 }
 
-/**
- * Generates the correct Google Font @import URL based on the selected font family.
- * @param {string} primaryFontName - The clean name of the font.
- * @returns {string} The CSS @import rule or an empty string.
- */
-function getFontImport(primaryFontName) {
-    const weights = "100;200;300;400;500;600;700;800;900";
-    let url = "";
-
-    switch (primaryFontName) {
-        case 'Inter': url = `https://fonts.googleapis.com/css2?family=Inter:wght@${weights}&display=swap`; break;
-        case 'Roboto': url = `https://fonts.googleapis.com/css2?family=Roboto:wght@${weights}&display=swap`; break;
-        case 'Montserrat': url = `https://fonts.googleapis.com/css2?family=Montserrat:wght@${weights}&display=swap`; break;
-        case 'Playfair Display': url = `https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500;600;700;800;900&display=swap`; break;
-        case 'Oswald': url = `https://fonts.googleapis.com/css2?family=Oswald:wght@200;300;400;500;600;700&display=swap`; break;
-        case 'Merriweather': url = `https://fonts.googleapis.com/css2?family=Merriweather:wght@300;400;700;900&display=swap`; break;
-        case 'Bebas Neue': url = `https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap`; break; 
-        case 'Pacifico': url = `https://fonts.googleapis.com/css2?family=Pacifico&display=swap`; break; 
-        case 'Space Mono': url = `https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap`; break;
-        default: return ""; 
-    }
-    
-    return url ? `@import url('${url}');` : "";
-}
-
-/**
- * Constructs a standalone HTML file containing the SVG and copies it to the clipboard.
- */
-function copyAnimatedHTML() {
-    const svgContainer = document.getElementById('svgContainer');
-    const svgEl = svgContainer.querySelector('svg');
-    const fontWeight = document.getElementById('fontWeight').value || '700';
-    const fontSize = parseInt(document.getElementById('fontSize').value) || 60;
-    const strokeWidth = document.getElementById('strokeWidth').value || '2';
-    const letterSpacing = parseFloat(document.getElementById('letterSpacing').value) || 0;
-
-    if (!svgEl) {
-        console.error("No SVG element found to copy.");
-        return;
-    }
-
-    // 1. Extract dynamic styles and temporarily remove them from the UI SVG
-    const styleEl = svgEl.querySelector('style');
-    let dynamicStyles = '';
-    if (styleEl) {
-        dynamicStyles = styleEl.textContent.trim();
-        styleEl.remove();
-    }
-
-    // 2. Get the raw SVG content
-    const svgContent = svgEl.outerHTML;
-
-    // 3. Get font import for the standalone file
-    const fontFamily = document.getElementById('fontFamily').value;
-    let primaryFontName = fontFamily.split(',')[0].replace(/['"]/g, '').trim();
-    const fontImport = getFontImport(primaryFontName);
-
-    const finalSvgHeight = 150;
-
-    // 4. Construct the complete, self-contained HTML document
-    const fullHtmlContent = `<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Animated Text</title>
-    <style>
-        ${fontImport}
-        body {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            min-height: 100vh;
-            margin: 0;
-            background-color: #f3f4f6;
-        }
-        
-        .svg-container {
-            width: 100%; 
-            max-width: 800px; 
-            height: ${finalSvgHeight}px; 
-            display: flex; 
-            justify-content: center; 
-            align-items: center;
-        }
-
-        /* Base styles for the SVG text elements */
-        #animatedText, .fade-char {
-            stroke-width: ${strokeWidth}px; 
-            stroke-linecap: round;
-            letter-spacing: ${letterSpacing}px;
-            font-weight: ${fontWeight}; 
-            font-size: ${fontSize}px; 
-            font-family: ${fontFamily}; 
-            dominant-baseline: central; 
-        }
-
-        /* DYNAMIC SVG ANIMATION STYLES: CSS keyframes and selectors generated by the app */
-        ${dynamicStyles}
-    </style>
-</head>
-<body>
-    <div class="svg-container">
-        ${svgContent}
-    </div>
-</body>
-</html>`;
-
-    // 5. Re-append the style element back to the UI SVG
-    if (styleEl) {
-            svgEl.prepend(styleEl);
-    }
-
-    // 6. Copy to clipboard and show modal
-    try {
-        const tempTextArea = document.createElement('textarea');
-        tempTextArea.value = fullHtmlContent;
-        document.body.appendChild(tempTextArea);
-        tempTextArea.select();
-        document.execCommand('copy');
-        document.body.removeChild(tempTextArea);
-
-        showModal('successModal');
-    } catch (err) {
-        console.error('Failed to copy text: ', err);
-        const errorModal = document.getElementById('successModal');
-        errorModal.querySelector('div.text-4xl').textContent = '✕';
-        errorModal.querySelector('div.text-4xl').classList.replace('text-green-500', 'text-red-500');
-        errorModal.querySelector('p').textContent = 'Copy failed! Check console.';
-        showModal('successModal');
-    }
-}
-
-// Initialization and Event Listeners
-document.addEventListener('DOMContentLoaded', () => {
-    document.getElementById('generateBtn').addEventListener('click', generateSVG);
-    document.getElementById('copyBtn').addEventListener('click', copyAnimatedHTML);
-    
-    loadGoogleFonts();
-
-    // Input validation for font size
-    const fontSizeInput = document.getElementById('fontSize');
-    fontSizeInput.addEventListener('change', (e) => {
-        const input = e.target;
-        const min = parseInt(input.min, 10);
-        const max = parseInt(input.max, 10);
-        let value = parseInt(input.value, 10);
-        
-        if (isNaN(value)) {
-            input.value = 60; 
-            return;
-        }
-
-        if (value > max) {
-            input.value = max;
-        } else if (value < min) {
-            input.value = min;
-        }
+const point = e => new DOMPoint(e.clientX, e.clientY).matrixTransform(art.getScreenCTM().inverse());
+art.onpointerdown = e => {
+  if (e.target.dataset.handle) return resize(e);
+  const id = e.target.closest('[data-id]')?.dataset.id ?? null;
+  select(id, {shiftKey:e.shiftKey, altKey:e.altKey || (!e.shiftKey && isDouble(id))});
+  const set = movable(); if (!set.length || e.shiftKey) return;
+  const start = point(e), from = set.map(l => [l.x, l.y]); let moved = false;
+  art.setPointerCapture(e.pointerId);
+  art.onpointermove = ev => {
+    const p = point(ev);
+    if (!moved) { snapshot(); moved = true; }
+    art.querySelector('#handles')?.remove();
+    set.forEach((l, i) => {
+      l.x = Math.round(from[i][0] + p.x - start.x); l.y = Math.round(from[i][1] + p.y - start.y);
+      art.querySelector(`[data-id="${l.id}"]`)?.setAttribute('transform', `translate(${l.x} ${l.y})`);
     });
+  };
+  art.onpointerup = art.onpointercancel = () => { art.onpointermove = null; save(); render(); };
+};
 
-    // Generate default SVG on load
-    generateSVG();
+function exportSVG() {
+  const copy = art.cloneNode(true);
+  copy.querySelector('#handles')?.remove();
+  copy.querySelectorAll('.selected').forEach(n => n.classList.remove('selected', 'editing'));
+  copy.querySelectorAll('.fx').forEach(n => { n.style.animationPlayState = 'running'; });
+  copy.setAttribute('width', 800); copy.setAttribute('height', 450);
+  return new XMLSerializer().serializeToString(copy);
+}
+function toast(msg) { $('toast').textContent = msg; $('toast').classList.add('show'); setTimeout(() => $('toast').classList.remove('show'), 1800); }
+$('download').onclick = () => {
+  const a = Object.assign(document.createElement('a'), {href:URL.createObjectURL(new Blob([exportSVG()], {type:'image/svg+xml'})), download:'animation.svg'});
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast('SVG downloaded');
+};
+$('copy').onclick = async () => {
+  const html = `<!DOCTYPE html>\n<html lang="en"><meta charset="UTF-8"><meta name="viewport" content="width=device-width"><title>Animation</title>\n<body style="margin:0;min-height:100vh;display:grid;place-items:center;background:${doc.bg}">\n${exportSVG().replace('width="800" height="450"', 'style="width:100%;max-width:800px"')}\n</body></html>`;
+  try { await navigator.clipboard.writeText(html); toast('HTML copied'); } catch { toast('Copy failed. Use Download SVG instead.'); }
+};
+async function open(next) { await Promise.all(next.layers.map(loadFont)); doc = next; selected = null; now = 0; setPlaying(true); update(); }
+document.querySelectorAll('[data-add]').forEach(b => b.onclick = async () => {
+  const light = parseInt(doc.bg.slice(1,3),16)*.3 + parseInt(doc.bg.slice(3,5),16)*.6 + parseInt(doc.bg.slice(5,7),16)*.1 > 140;
+  const plain = {text:'New text', font:'Inter', weight:'400', size:20, fill:light ? '#000000' : '#ffffff', strokeWidth:0, anim:'none'};
+  const heading = {...plain, text:'Heading', weight:'900', size:64};
+  const l = layer('text', b.dataset.add === 'heading' ? heading : plain); await loadFont(l); now = 0;
+  change(() => { doc.layers.push(l); selected = l.id; });
 });
+document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => { snapshot(); open(PRESETS[b.dataset.preset]()); });
+// Moves one step between the undo and redo stacks, keeping the playhead and selection.
+async function travel(from, to) {
+  const current = JSON.stringify(doc);
+  let state;
+  do state = from.pop(); while (state === current);
+  if (!state) return;
+  to.push(current);
+  const next = JSON.parse(state);
+  await Promise.all(next.layers.map(loadFont));
+  doc = next; lastSaved = state; now = Math.min(now, doc.length);
+  update();
+  $('redo').disabled = !future.length;
+}
+$('undo').onclick = () => travel(history, future);
+$('redo').onclick = () => travel(future, history);
+$('bg').onfocus = snapshot;
+$('bg').oninput = e => { doc.bg = e.target.value; save(); render(); };
+$('play').onclick = () => { if (now >= total) now = 0; setPlaying(!playing); };
+$('scrub').oninput = e => { setPlaying(false); now = +e.target.value; seek(); };
+
