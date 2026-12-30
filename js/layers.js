@@ -76,7 +76,7 @@ function duplicate() {
   const set = chosen(); if (!set.length) return;
   change(() => {
     const groups = {};
-    const copies = set.map(l => ({...l, id:uid(), x:l.x + 24, y:l.y + 24, group:l.group && (groups[l.group] ??= uid())}));
+    const copies = set.map(l => ({...l, track:undefined, id:uid(), x:l.x + 24, y:l.y + 24, group:l.group && (groups[l.group] ??= uid())}));
     doc.layers.push(...copies);
     picked = new Set(copies.map(l => l.id)); selected = copies.at(-1).id;
   });
@@ -198,8 +198,8 @@ document.onkeydown = e => {
   const move = {arrowleft:[-1,0], arrowright:[1,0], arrowup:[0,-1], arrowdown:[0,1]}[key];
   const jump = t => { setPlaying(false); now = clamp(t, 0, doc.length); seek(); moveHead(); };
   if (key === ' ') { if (e.target.matches('button')) return; $('play').click(); }
-  else if (key === ',') jump(round(now - .1));
-  else if (key === '.') jump(round(now + .1));
+  else if (key === ',') jump(round(now - .01));
+  else if (key === '.') jump(round(now + .01));
   else if (key === 'home') jump(0);
   else if (key === 'end') jump(doc.length);
   else if (cmd && key === 'g') e.shiftKey ? ungroup() : group();
@@ -222,7 +222,7 @@ $('image').onchange = async e => {
     const canvas = Object.assign(document.createElement('canvas'), {width:Math.round(bitmap.width * scale), height:Math.round(bitmap.height * scale)});
     canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     const ratio = canvas.height / canvas.width;
-    const l = layer('image', {name:file.name, src:canvas.toDataURL('image/webp', .85), ratio, size:Math.round(Math.min(300, 300 / ratio)), anim:'none'});
+    const l = layer('image', {...center(), name:file.name, src:canvas.toDataURL('image/webp', .85), ratio, size:Math.round(Math.min(300, 300 / ratio)), anim:'none'});
     now = 0;
     change(() => { doc.layers.push(l); picked = new Set([l.id]); selected = l.id; });
     try { localStorage.setItem('svg-motion-editor', JSON.stringify(doc)); } catch { toast('Too large to autosave. Export before closing.'); }

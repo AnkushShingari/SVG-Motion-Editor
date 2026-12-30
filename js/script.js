@@ -21,6 +21,11 @@ const KEYFRAMES = `
 @keyframes outShrink{to{opacity:0;transform:scale(0)}}
 .fx{transform-box:fill-box;transform-origin:center}`;
 
+const dims = () => {
+  const [a, b] = (doc.ratio || '16:9').split(':').map(Number);
+  return a >= b ? [800, Math.round(800 * b / a)] : [Math.round(800 * a / b), 800];
+};
+const center = () => { const [w, h] = dims(); return {x:w / 2, y:h / 2}; };
 const layer = (type, extra = {}) => ({
   id: Math.random().toString(36).slice(2,8), type, x:400, y:225,
   text:'Make it move', font:'Montserrat', weight:'900', size: type === 'text' ? 72 : 120, spacing:0,
@@ -82,10 +87,14 @@ function paint(node, l, defs) {
   node.setAttribute('stroke-linecap', 'round');
 }
 function render() {
+  const [W, H] = dims();
+  art.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  art.style.width = `min(100%, ${70 * W / H}vh)`;
+  $('ratio').value = doc.ratio || '16:9';
   art.replaceChildren();
   el('style', {}, art).textContent = [...new Set(doc.layers.filter(l => l.type === 'text').map(l => `@import url('${fontURL(l.font)}');`))].join('') + KEYFRAMES;
   const defs = el('defs', {}, art);
-  el('rect', {width:800, height:450, fill:doc.bg}, art);
+  el('rect', {width:W, height:H, fill:doc.bg}, art);
   for (const l of doc.layers) {
     if (l.hidden) continue;
     const g = el('g', {'data-id':l.id, transform:`translate(${l.x} ${l.y})`}, art);
@@ -117,6 +126,11 @@ function render() {
           t.textContent = c; paint(t, l, defs); animate(t, l, i, chars.length);
         });
       } else animate(box, l);
+    } else if (l.type === 'video') {
+      const w = +l.size, h = w * l.ratio;
+      const frameBox = el('foreignObject', {x:-w/2, y:-h/2, width:w, height:h, 'data-video':l.id}, box);
+      frameBox.append(player(l));
+      animate(frameBox, {...l, anim:l.anim === 'draw' || PER_LETTER.includes(l.anim) && l.anim !== 'wave' ? 'fade' : l.anim});
     } else if (l.type === 'image') {
       const w = +l.size, h = w * l.ratio;
       animate(el('image', {href:l.src, x:-w/2, y:-h/2, width:w, height:h}, box), {...l, anim:l.anim === 'draw' || PER_LETTER.includes(l.anim) && l.anim !== 'wave' ? 'fade' : l.anim});
@@ -137,7 +151,7 @@ function seek() {
   anims.forEach(a => { a.pause(); a.currentTime = now * 1000; });
   art.pauseAnimations(); art.setCurrentTime(now);
   $('scrub').value = now;
-  $('time').textContent = `${now.toFixed(1)} / ${total.toFixed(1)}s`;
+  $('time').textContent = `${now.toFixed(3)} / ${total.toFixed(3)}s`;
 }
 function tick(ts) {
   syncAudio();
@@ -162,7 +176,7 @@ function panels() {
   info.textContent = `Editing ${label(l)}` + (l.group ? ` in ${groupInfo(l.group).name}` : '');
   box.append(info);
   for (const [key, title, kind] of FIELDS) {
-    if (l.type === 'image' && ['fill','gradient','fill2','stroke','strokeWidth'].includes(key)) continue;
+    if (['image','video'].includes(l.type) && ['fill','gradient','fill2','stroke','strokeWidth'].includes(key)) continue;
     if (l.type !== 'text' && ['text','font','weight','spacing'].includes(key)) continue;
     const label = document.createElement('label'); label.textContent = title;
     const choice = typeof kind === 'object';
@@ -171,15 +185,15 @@ function panels() {
     else input.type = kind;
     if (kind === 'checkbox') input.checked = l[key];
     else input.value = l[key] === undefined ? '' : l[key] === 'none' && kind === 'color' ? '#000000' : l[key];
-    if (kind === 'number') input.step = ['duration','delay','length'].includes(key) ? .1 : 1;
+    if (kind === 'number') input.step = ['duration','delay','length'].includes(key) ? .001 : 1;
     input.onfocus = snapshot;
     input.oninput = async () => {
-      l[key] = kind === 'checkbox' ? input.checked : kind === 'number' ? Math.max(key === 'spacing' ? -20 : ['duration','length'].includes(key) ? .1 : 0, +input.value || 0) : input.value;
+      l[key] = kind === 'checkbox' ? input.checked : kind === 'number' ? Math.max(key === 'spacing' ? -20 : ['duration','length'].includes(key) ? .01 : 0, +input.value || 0) : input.value;
       if (key === 'anim' || key === 'delay') now = 0;
       if (key === 'font' || key === 'weight') await loadFont(l);
       save(); render();
     };
-    input.onchange = update;
+    input.onchange = () => { if (key === 'delay' || key === 'length') { normalize(doc); fit(l); } update(); };
     label.append(input); box.append(label);
   }
   const row = document.createElement('div'); row.className = 'flex flex-wrap gap-2';
@@ -187,11 +201,16 @@ function panels() {
     const b = document.createElement('button'); b.className = 'btn'; b.textContent = t; b.onclick = fn; row.append(b);
   });
   box.append(row);
+  if (l.type === 'video') {
+    const b = document.createElement('button'); b.className = 'btn mt-2'; b.textContent = l.muted ? 'Unmute video' : 'Mute video';
+    b.onclick = () => change(() => l.muted = !l.muted); box.append(b);
+  }
 }
 const update = () => { normalize(doc); save(); render(); panels(); };
 const select = (id, e) => { pick(id, e); render(); panels(); };
 function change(fn) { snapshot(); fn(); update(); }
 async function loadFont(l) {
+  if (l.type === 'video') return loadMedia(l);
   if (l.type !== 'text') return;
   let link = document.querySelector(`link[data-font="${l.font}"]`);
   if (!link) {
@@ -224,10 +243,12 @@ art.onpointerdown = e => {
 
 function exportSVG() {
   const copy = art.cloneNode(true);
+  stillVideos(copy);
   copy.querySelector('#handles')?.remove();
   copy.querySelectorAll('.selected').forEach(n => n.classList.remove('selected', 'editing'));
   copy.querySelectorAll('.fx').forEach(n => { n.style.animationPlayState = 'running'; });
-  copy.setAttribute('width', 800); copy.setAttribute('height', 450);
+  const [W, H] = dims();
+  copy.removeAttribute('style'); copy.setAttribute('width', W); copy.setAttribute('height', H);
   return new XMLSerializer().serializeToString(copy);
 }
 function toast(msg) { $('toast').textContent = msg; $('toast').classList.add('show'); setTimeout(() => $('toast').classList.remove('show'), 1800); }
@@ -236,7 +257,7 @@ $('download').onclick = () => {
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast('SVG downloaded');
 };
 $('copy').onclick = async () => {
-  const html = `<!DOCTYPE html>\n<html lang="en"><meta charset="UTF-8"><meta name="viewport" content="width=device-width"><title>Animation</title>\n<body style="margin:0;min-height:100vh;display:grid;place-items:center;background:${doc.bg}">\n${exportSVG().replace('width="800" height="450"', 'style="width:100%;max-width:800px"')}\n</body></html>`;
+  const html = `<!DOCTYPE html>\n<html lang="en"><meta charset="UTF-8"><meta name="viewport" content="width=device-width"><title>Animation</title>\n<body style="margin:0;min-height:100vh;display:grid;place-items:center;background:${doc.bg}">\n${exportSVG().replace(/width="\d+" height="\d+"/, `style="width:100%;max-width:${dims()[0]}px;max-height:100vh"`)}\n</body></html>`;
   try { await navigator.clipboard.writeText(html); toast('HTML copied'); } catch { toast('Copy failed. Use Download SVG instead.'); }
 };
 async function open(next) { await Promise.all(next.layers.map(loadFont)); doc = next; selected = null; now = 0; setPlaying(true); update(); }
@@ -244,7 +265,7 @@ document.querySelectorAll('[data-add]').forEach(b => b.onclick = async () => {
   const light = parseInt(doc.bg.slice(1,3),16)*.3 + parseInt(doc.bg.slice(3,5),16)*.6 + parseInt(doc.bg.slice(5,7),16)*.1 > 140;
   const plain = {text:'New text', font:'Inter', weight:'400', size:20, fill:light ? '#000000' : '#ffffff', strokeWidth:0, anim:'none'};
   const heading = {...plain, text:'Heading', weight:'900', size:64};
-  const l = layer('text', b.dataset.add === 'heading' ? heading : plain); await loadFont(l); now = 0;
+  const l = layer('text', {...(b.dataset.add === 'heading' ? heading : plain), ...center()}); await loadFont(l); now = 0;
   change(() => { doc.layers.push(l); selected = l.id; });
 });
 document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => { snapshot(); open(PRESETS[b.dataset.preset]()); });

@@ -35,7 +35,7 @@ function drawShape(l, parent) {
 }
 function bounds(set) {
   const edges = set.map(l => {
-    const [w, h] = l.type === 'image' ? [l.size / 2, l.size * l.ratio / 2] : halves.get(l.id) || [20, 20];
+    const [w, h] = l.source || l.type === 'image' ? [l.size / 2, l.size * l.ratio / 2] : halves.get(l.id) || [20, 20];
     return [l.x - w, l.y - h, l.x + w, l.y + h];
   });
   return [0, 1, 2, 3].map(i => Math[i < 2 ? 'min' : 'max'](...edges.map(e => e[i])));
@@ -72,7 +72,7 @@ $('shapes').replaceChildren(...Object.entries(SHAPES).map(([type, d]) => {
   b.innerHTML = `<svg viewBox="${type === 'rect' ? '-105 -105 210 210' : '-55 -55 110 110'}" fill="currentColor"><path d="${d}"/></svg>`;
   b.onclick = () => {
     now = 0;
-    change(() => { const l = layer(type, {anim:'none'}); doc.layers.push(l); picked = new Set([l.id]); selected = l.id; });
+    change(() => { const l = layer(type, {anim:'none', ...center()}); doc.layers.push(l); picked = new Set([l.id]); selected = l.id; });
   };
   return b;
 }));
