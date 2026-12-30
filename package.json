@@ -1,5 +1,5 @@
 {
-  "name": "animated-svg-text-generator",
+  "name": "svg-motion-editor",
   "version": "1.0.0",
   "description": "A single-page application for customizing and generating animated SVG text effects.",
   "main": "index.html",
@@ -16,6 +16,6 @@
     "css",
     "javascript"
   ],
-  "author": "Gemini AI",
+  "author": "AnkushShingari",
   "license": "ISC"
 }
