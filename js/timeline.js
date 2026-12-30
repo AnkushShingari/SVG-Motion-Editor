@@ -84,16 +84,17 @@ function renderTimeline() {
           $('inner').style.minWidth = '0';
           $('inner').style.width = zoom() * 100 * doc.length / full + '%';
           doc.layers.forEach(place); marks(); $('length').value = doc.length; moveHead();
+          if (trimming) showDelta(l.length, l.length - len, ev);
         };
         clip.onpointerup = () => {
-          clip.onpointermove = null; unmark(); $('newtrack').hidden = true;
+          clip.onpointermove = null; unmark(); $('newtrack').hidden = true; $('delta').hidden = true;
           if (moved && !trimming) {
             if (over) l.track = over.id === 'newtrack' ? uid() : over.dataset.track;
             set.forEach(m => fit(m));
           }
           update();
         };
-        clip.onpointercancel = () => { $('newtrack').hidden = true; update(); };
+        clip.onpointercancel = () => { $('newtrack').hidden = true; $('delta').hidden = true; update(); };
       };
     }
     return track;
@@ -105,6 +106,14 @@ function renderTimeline() {
   $('delete').hidden = !chosen().length;
   $('delete').disabled = !movable().length;
   moveHead();
+}
+// Length of the clip being trimmed, and how much it has grown or shrunk.
+function showDelta(length, change, e) {
+  const tip = $('delta'), v = round(change);
+  tip.textContent = `${length.toFixed(3)}s (${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(3)}s)`;
+  tip.hidden = false;
+  tip.style.left = clamp(e.clientX, 85, innerWidth - 85) + 'px';
+  tip.style.top = Math.max(4, e.clientY - 44) + 'px';
 }
 // Keeps clips on one track from overlapping: use the nearest free slot, or a new track.
 function fit(l) {
