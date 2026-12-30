@@ -39,7 +39,6 @@ function renderTimeline() {
       clip.append(left, label(l), right);
       if (l.group) clip.style.boxShadow = `inset 0 -5px 0 ${groupInfo(l.group).color}`;
       if (on) clip.append(statusIcons([l]));
-      else { const bar = document.createElement('span'); bar.className = 'status'; bar.append(trashButton([l])); clip.append(bar); }
       clips.set(l.id, clip); place(l); track.append(clip);
       clip.onpointerdown = e => {
         pick(l.id, {shiftKey:e.shiftKey, altKey:e.altKey || (!e.shiftKey && isDouble(l.id))});
@@ -78,6 +77,9 @@ function renderTimeline() {
   });
   const extra = document.createElement('div'); extra.id = 'newtrack'; extra.hidden = true; extra.textContent = 'Drop here for a new track';
   $('tracks').replaceChildren(ruler, ...rows, extra);
+  placeBars();
+  $('delete').hidden = !chosen().length;
+  $('delete').disabled = !movable().length;
   moveHead();
 }
 // Keeps clips on one track from overlapping: use the nearest free slot, or a new track.
@@ -88,6 +90,15 @@ function fit(l) {
   if (!slots.length) l.track = uid();
   else l.delay = round(slots.sort((a, b) => Math.abs(a - l.delay) - Math.abs(b - l.delay))[0]);
 }
+// Keeps each clip's icons in view when the clip runs past the edge of the timeline.
+function placeBars() {
+  const edge = $('timeline').getBoundingClientRect().left + $('timeline').clientWidth;
+  for (const bar of $('timeline').querySelectorAll('.clip .status'))
+    bar.style.right = Math.max(12, bar.parentElement.getBoundingClientRect().right - edge + 12) + 'px';
+}
+$('timeline').addEventListener('scroll', placeBars);
+window.addEventListener('resize', placeBars);
+$('delete').onclick = () => remove();
 function trashButton(set) {
   const b = document.createElement('button');
   b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">${ICONS.trash}</svg>`;

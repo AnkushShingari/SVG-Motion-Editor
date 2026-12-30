@@ -76,3 +76,28 @@ $('shapes').replaceChildren(...Object.entries(SHAPES).map(([type, d]) => {
   };
   return b;
 }));
+// While dragging: a thirds grid, plus a line wherever an edge or center lines up
+// with the canvas or another visible item. Hold Alt to move without snapping.
+function snapMove(set, from, dx, dy, free) {
+  art.querySelector('#guides')?.remove();
+  const [W, H] = dims(), g = el('g', {id:'guides', 'pointer-events':'none'}, art);
+  const line = (axis, v, strong) => el('line', {
+    ...(axis ? {x1:0, x2:W, y1:v, y2:v} : {x1:v, x2:v, y1:0, y2:H}),
+    stroke:strong ? '#ff2d96' : '#ffffff', 'stroke-width':strong ? 1.5 : 1, opacity:strong ? 1 : .25, 'vector-effect':'non-scaling-stroke'
+  }, g);
+  for (const i of [1, 2]) { line(0, W * i / 3); line(1, H * i / 3); }
+  const others = doc.layers.filter(l => !set.includes(l) && !l.hidden && now >= l.delay && now <= l.delay + l.length);
+  const moving = bounds(set.map((l, i) => ({...l, x:from[i][0] + dx, y:from[i][1] + dy})));
+  const shift = [0, 1].map(axis => {
+    const size = axis ? H : W;
+    const targets = [0, size / 2, size, ...others.flatMap(l => { const b = bounds([l]); return [b[axis], (b[axis] + b[axis + 2]) / 2, b[axis + 2]]; })];
+    const points = [moving[axis], (moving[axis] + moving[axis + 2]) / 2, moving[axis + 2]];
+    let best = null;
+    for (const t of targets) for (const p of points)
+      if (Math.abs(t - p) < 7 && (!best || Math.abs(t - p) < Math.abs(best.by))) best = {by:t - p, at:t};
+    if (!best || free) return 0;
+    line(axis, best.at, true);
+    return best.by;
+  });
+  return [dx + shift[0], dy + shift[1]];
+}

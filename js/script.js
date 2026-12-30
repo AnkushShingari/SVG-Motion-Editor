@@ -231,10 +231,11 @@ art.onpointerdown = e => {
   art.setPointerCapture(e.pointerId);
   art.onpointermove = ev => {
     const p = point(ev);
+    const [dx, dy] = snapMove(set, from, p.x - start.x, p.y - start.y, ev.altKey);
     if (!moved) { snapshot(); moved = true; }
     art.querySelector('#handles')?.remove();
     set.forEach((l, i) => {
-      l.x = Math.round(from[i][0] + p.x - start.x); l.y = Math.round(from[i][1] + p.y - start.y);
+      l.x = Math.round(from[i][0] + dx); l.y = Math.round(from[i][1] + dy);
       art.querySelector(`[data-id="${l.id}"]`)?.setAttribute('transform', `translate(${l.x} ${l.y})`);
     });
   };
