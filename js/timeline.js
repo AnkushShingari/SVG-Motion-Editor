@@ -3,23 +3,34 @@ const round = v => Math.round(v * 1000) / 1000;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 function normalize(d) {
-  d.length = Math.max(1, +d.length || 10);
+  const base = +d.length || 10;
   for (const l of d.layers) {
-    l.delay = clamp(+l.delay || 0, 0, d.length - .01);
-    l.length = clamp(+l.length || d.length, .01, Math.min(d.length - l.delay, l.source ? l.source - l.offset : Infinity));
+    l.delay = Math.max(0, +l.delay || 0);
+    l.length = clamp(+l.length || base, .01, l.source ? l.source - l.offset : Infinity);
     l.exit ??= 'none';
     l.track ??= l.id;
   }
+  d.length = base;
+  fitLength(d);
+}
+// The video ends where its last item ends.
+function fitLength(d) {
+  if (d.layers.length) d.length = Math.max(1, round(Math.max(...d.layers.map(l => l.delay + l.length))));
 }
 function renderTimeline() {
   $('length').value = doc.length;
   const ruler = document.createElement('div'); ruler.id = 'ruler';
   $('inner').style.width = zoom() * 100 + '%';
+  $('inner').style.minWidth = '';
   const perSecond = $('timeline').clientWidth * zoom() / doc.length;
   const gap = [.01,.02,.05,.1,.2,.5,1,2,5,10,30,60,120,300,600].find(g => g * perSecond >= 55) || 1800;
-  for (let t = 0; t < doc.length; t += gap) {
-    const mark = document.createElement('span'); mark.textContent = +t.toFixed(2) + 's'; mark.style.left = t / doc.length * 100 + '%'; ruler.append(mark);
-  }
+  const marks = () => {
+    ruler.replaceChildren();
+    for (let t = 0; t < doc.length; t += gap) {
+      const mark = document.createElement('span'); mark.textContent = +t.toFixed(2) + 's'; mark.style.left = t / doc.length * 100 + '%'; ruler.append(mark);
+    }
+  };
+  marks();
   ruler.onpointerdown = e => {
     const go = ev => { const r = ruler.getBoundingClientRect(); setPlaying(false); now = round(clamp((ev.clientX - r.left) / r.width, 0, 1) * doc.length); seek(); moveHead(); };
     ruler.setPointerCapture(e.pointerId); go(e);
@@ -46,17 +57,21 @@ function renderTimeline() {
       clip.onpointerdown = e => {
         pick(l.id, {shiftKey:e.shiftKey, altKey:e.altKey || (!e.shiftKey && isDouble(l.id))});
         const set = movable(), x = e.clientX, y = e.clientY, start = l.delay, len = l.length, width = track.clientWidth;
+        const full = doc.length, scrolled = $('timeline').scrollLeft;
         const offset = l.offset, from = set.map(m => m.delay), others = doc.layers.filter(m => m !== l && m.track === l.track);
         const floor = Math.max(l.source ? start - l.offset : 0, ...others.map(m => m.delay + m.length).filter(v => v <= start + .01));
-        const ceil = Math.min(doc.length, l.source ? start + l.source - l.offset : Infinity, ...others.map(m => m.delay).filter(v => v >= start + len - .01));
-        const min = -Math.min(...from), max = Math.min(...set.map(m => doc.length - m.delay - m.length));
+        const ceil = Math.min(l.source ? start + l.source - l.offset : Infinity, ...others.map(m => m.delay).filter(v => v >= start + len - .01));
+        const min = -Math.min(...from), max = Infinity;
         const trimming = e.target === left || e.target === right;
         let moved = false, over = null;
         const unmark = () => over?.classList.remove('drop');
         clip.setPointerCapture(e.pointerId);
         clip.onpointermove = ev => {
           if (l.locked || (!moved && Math.hypot(ev.clientX - x, ev.clientY - y) < 4)) return;
-          const d = (ev.clientX - x) / width * doc.length;
+          // Scroll along when the pointer passes either side, keeping seconds per pixel fixed.
+          const view = $('timeline').getBoundingClientRect();
+          if (moved) $('timeline').scrollLeft += ev.clientX > view.right - 30 ? 20 : ev.clientX < view.left + 30 ? -20 : 0;
+          const d = (ev.clientX - x + $('timeline').scrollLeft - scrolled) / width * full;
           if (!moved) { snapshot(); moved = true; if (!trimming) $('newtrack').hidden = false; }
           if (e.target === left) { l.delay = round(clamp(start + d, floor, start + len - .01)); l.length = round(start + len - l.delay); if (l.source) l.offset = round(offset + l.delay - start); place(l); }
           else if (e.target === right) { l.length = round(clamp(len + d, .01, ceil - start)); place(l); }
@@ -65,6 +80,10 @@ function renderTimeline() {
             unmark(); over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.track, #newtrack'); if (over?.classList.contains('track') && over.classList.contains('audio') !== (l.type === 'audio')) over = null;
             over?.classList.add('drop');
           }
+          fitLength(doc);
+          $('inner').style.minWidth = '0';
+          $('inner').style.width = zoom() * 100 * doc.length / full + '%';
+          doc.layers.forEach(place); marks(); $('length').value = doc.length; moveHead();
         };
         clip.onpointerup = () => {
           clip.onpointermove = null; unmark(); $('newtrack').hidden = true;
@@ -90,7 +109,7 @@ function renderTimeline() {
 // Keeps clips on one track from overlapping: use the nearest free slot, or a new track.
 function fit(l) {
   const others = doc.layers.filter(m => m !== l && m.track === l.track);
-  const free = t => t >= -.001 && t + l.length <= doc.length + .001 && others.every(m => t + l.length <= m.delay + .001 || t >= m.delay + m.length - .001);
+  const free = t => t >= -.001 && others.every(m => t + l.length <= m.delay + .001 || t >= m.delay + m.length - .001);
   const slots = [l.delay, 0, ...others.flatMap(m => [m.delay + m.length, m.delay - l.length])].filter(free);
   if (!slots.length) l.track = uid();
   else l.delay = round(slots.sort((a, b) => Math.abs(a - l.delay) - Math.abs(b - l.delay))[0]);
@@ -152,7 +171,6 @@ function syncAudio() {
   moveHead();
   if (!exporting) syncVideos(now, playing);
 }
-$('length').onchange = e => { snapshot(); const full = doc.layers.filter(l => l.type !== 'audio' && l.delay + l.length >= doc.length - .05); doc.length = Math.max(1, +e.target.value || 10); full.forEach(l => l.length = doc.length); now = Math.min(now, doc.length); update(); };
 $('split').onclick = () => {
   const l = current();
   if (!l || now <= l.delay + .01 || now >= l.delay + l.length - .01) return toast('Select a clip and put the playhead inside it');

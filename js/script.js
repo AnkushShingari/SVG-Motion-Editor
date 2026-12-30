@@ -192,7 +192,7 @@ function panels() {
       l[key] = kind === 'checkbox' ? input.checked : kind === 'number' ? Math.max(key === 'spacing' ? -20 : ['duration','length'].includes(key) ? .01 : 0, +input.value || 0) : input.value;
       if (key === 'anim' || key === 'delay') now = 0;
       if (key === 'font' || key === 'weight') await loadFont(l);
-      save(); render();
+      normalize(doc); save(); render();
     };
     input.onchange = () => { if (key === 'delay' || key === 'length') { normalize(doc); fit(l); } update(); };
     label.append(input); box.append(label);
@@ -219,7 +219,7 @@ function volumeControl(l) {
   show(); label.append('Volume ', value, input);
   return label;
 }
-const update = () => { normalize(doc); save(); render(); panels(); };
+const update = () => { normalize(doc); now = Math.min(now, doc.length); save(); render(); panels(); };
 const select = (id, e) => { pick(id, e); render(); panels(); };
 function change(fn) { snapshot(); fn(); update(); }
 async function loadFont(l) {
